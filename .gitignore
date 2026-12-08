@@ -1,2 +1,5 @@
 /book
 **/.DS_Store
+
+# lychee link-check cache (lychee --cache)
+.lycheecache

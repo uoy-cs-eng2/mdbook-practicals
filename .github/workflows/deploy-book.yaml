@@ -24,19 +24,31 @@ jobs:
           mdbook-version: '0.5.4'
       - name: Build Book
         run: ./zip-solutions.sh && mdbook build
+      # Restore and save are split so that the cache is saved even when the
+      # link check fails. The key is unique per run so re-runs can save too.
       - name: Restore lychee cache
-        uses: actions/cache@v4
+        id: restore-cache
+        uses: actions/cache/restore@v6
         with:
           path: .lycheecache
-          key: cache-lychee-${{ github.sha }}
+          key: cache-lychee-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: cache-lychee-
       - name: Link Checker
         id: lychee
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.LYCHEE_GITHUB_TOKEN }}
         with:
-          args: --verbose --exclude-loopback --no-progress --cache --max-cache-age 1d --user-agent 'curl/7.79.1' --root-dir $(pwd)/book book
+          # Must be passed as an input: the action overwrites GITHUB_TOKEN
+          # with this input (default: github.token), so a step env is ignored.
+          token: ${{ secrets.LYCHEE_GITHUB_TOKEN || github.token }}
+          # 429s are accepted (as in check-book) but not cached, so a
+          # rate-limited link is rechecked on the next run.
+          args: --verbose --accept 200,429 --exclude-loopback --no-progress --cache --max-cache-age 1d --cache-exclude-status 429 --user-agent 'curl/7.79.1' --root-dir $(pwd)/book book
+      - name: Save lychee cache
+        if: ${{ !cancelled() && hashFiles('.lycheecache') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .lycheecache
+          key: ${{ steps.restore-cache.outputs.cache-primary-key }}
       - name: Setup Pages
         uses: actions/configure-pages@v4
       - name: Upload artifact
